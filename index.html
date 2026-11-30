@@ -184,6 +184,10 @@
       border-radius: 6px; padding: 14px; z-index: 25; font-size: 13px; color: #e8dcc8;
     }
     #kingdoms h3 { color: #e0c880; margin-bottom: 8px; }
+    #kingdoms .k-search { display: block; width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 6px 9px; font: italic 13px Georgia, serif; color: #f0e4c8; background: rgba(12, 9, 6, 0.6); border: 1px solid rgba(180, 140, 60, 0.45); border-radius: 4px; outline: none; }
+    #kingdoms .k-search:focus { border-color: rgba(212, 168, 86, 0.9); box-shadow: 0 0 6px rgba(212, 168, 86, 0.3); }
+    #kingdoms .k-search::placeholder { color: #8a7a5a; }
+    #kingdoms .k-none { font-size: 12px; font-style: italic; color: #8a7a5a; padding: 6px 2px; }
     .ycity { margin: 4px 0 6px; }
     .save-thumb { float: left; width: 64px; height: 40px; object-fit: cover; margin-right: 10px; border-radius: 3px; border: 1px solid rgba(180, 140, 60, 0.45); background: #211d17; }
     .save-thumb.empty { display: inline-block; }
@@ -23315,9 +23319,30 @@ function toggleDiploLens() {
   render();
 }
 window.toggleDiploLens = toggleDiploLens;
+// the search box at the top of the Kingdoms panel: a crown is found by its name, its ruler's, or (a tribe) its settlement's
+let kingdomsQuery = '';
+const kNorm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function kFind(n, settlement) {
+  const r = n.isTribe ? null : getNationRuler(n.id);
+  return kNorm([crownName1(n), n.name, r && r.name, settlement && settlement.name].filter(Boolean).join(' | '));
+}
+function filterKingdoms() {
+  const el = document.getElementById('kingdoms'); if (!el) return;
+  const words = kNorm(kingdomsQuery).split(/\s+/).filter(Boolean);
+  let shown = 0, tribes = 0;
+  el.querySelectorAll('[data-find]').forEach(c => {
+    const ok = !words.length || words.every(w => c.dataset.find.includes(w));
+    c.style.display = ok ? '' : 'none';
+    if (ok) { shown++; if (c.classList.contains('kingdom-row')) tribes++; }
+  });
+  const t = el.querySelector('.k-tribes'); if (t) t.style.display = words.length && !tribes ? 'none' : '';
+  const none = el.querySelector('.k-none'); if (none) none.style.display = words.length && !shown ? '' : 'none';
+}
+window.filterKingdoms = filterKingdoms;
 function renderKingdoms() {
   const el = document.getElementById('kingdoms');
   let html = `<h3>Kingdoms <button class="kc-chron" onclick="openChronicle()" title="Every crown's score, turn by turn">The race</button><button class="kc-chron${diploLens ? ' on' : ''}" onclick="toggleDiploLens()" title="Tint every crown's lands by how it stands with yours">Allies &amp; foes</button></h3>`;
+  html += `<input id="kSearch" class="k-search" type="search" placeholder="Search kingdoms, rulers and tribes..." autocomplete="off" spellcheck="false" value="${escHtml(kingdomsQuery)}" oninput="kingdomsQuery=this.value;filterKingdoms()" onkeydown="if(event.key==='Escape'&&this.value){this.value='';kingdomsQuery='';filterKingdoms();}">`;
   // each realm a card: its colours and name, how it stands with you, what it thinks of you, what it asks; then what
   //  you can do, in one row, and your pacts with it as chips you can sign or tear up
   const myMil = units.filter(u => u.nationId === playerNation && UNIT_DEFS[u.type]?.combat).reduce((sum, u) => sum + getEffectiveAtk(u), 0);
@@ -23327,7 +23352,7 @@ function renderKingdoms() {
     if (n.id !== playerNation && !discoveredNations.has(n.id)) continue;
     const col = safeColor(n.color);
     if (n.eliminated && n.id !== playerNation) {
-      html += `<div class="kcard gone" style="--kc:${col}"><div class="kc-head"><span class="kc-crest"></span><div class="kc-title"><b>${escHtml(crownName1(n))}</b><small>Fallen</small></div></div></div>`;
+      html += `<div class="kcard gone" style="--kc:${col}" data-find="${escHtml(kFind(n))}"><div class="kc-head"><span class="kc-crest"></span><div class="kc-title"><b>${escHtml(crownName1(n))}</b><small>Fallen</small></div></div></div>`;
       continue;
     }
     const you = n.id === playerNation;
@@ -23335,7 +23360,7 @@ function renderKingdoms() {
     const cityCount = cities.filter(c => c.nationId === n.id).length;
     const unitCount = units.filter(u => u.nationId === n.id).length;
     const milStrength = units.filter(u => u.nationId === n.id && UNIT_DEFS[u.type]?.combat).reduce((sum, u) => sum + getEffectiveAtk(u), 0);
-    html += `<div class="kcard ${rel}" style="--kc:${col}">
+    html += `<div class="kcard ${rel}" style="--kc:${col}" data-find="${escHtml(kFind(n))}">
       <div class="kc-head">${(() => { const r = getNationRuler(n.id); return r ? `<img class="portrait kc-face" src="${portraitOf(r)}" alt="" title="${escHtml(r.name)}">` : '<span class="kc-crest"></span>'; })()}
         <div class="kc-title"><b>${escHtml(crownName1(n))}</b><small>${getNationRuler(n.id) ? `<i class="kc-ruler">${escHtml(getNationRuler(n.id).name)}</i> · ` : ''}${n.id !== playerNation && temperOf(n) ? `<span class="kc-temper" title="${escHtml(temperOf(n).desc)}">${temperOf(n).name}</span> · ` : ''}${cityCount} ${cityCount === 1 ? 'city' : 'cities'} · ${unitCount} units · score ${getScore(n.id)}${(n.ambitionsDone || []).length ? ` · ${n.ambitionsDone.length} ambitions` : ''}</small></div>
         <span class="kc-rel">${rel === 'you' ? 'You' : rel === 'war' ? 'At war' : hasAgreement(playerNation, n.id, 'war_help') ? 'Allied' : 'At peace'}</span></div>`;
@@ -23397,13 +23422,13 @@ function renderKingdoms() {
   const discoveredTribes = nations.filter(n => n.isTribe && !n.eliminated && discoveredNations.has(n.id));
   const undiscoveredTribeCount = nations.filter(n => n.isTribe && !n.eliminated && !discoveredNations.has(n.id)).length;
   if (discoveredTribes.length > 0 || undiscoveredTribeCount > 0) {
-    html += `<div class="section-title" style="margin-top:12px;color:#a89060;">Tribal Nations</div>`;
+    html += `<div class="section-title k-tribes" style="margin-top:12px;color:#a89060;">Tribal Nations</div>`;
     for (const n of discoveredTribes) {
       const rel = nations[playerNation].relations[n.id] || 'peace';
       const relColor = rel === 'war' ? '#e44' : '#8ac';
       const settlement = cities.find(c => c.nationId === n.id);
       const warriors = units.filter(u => u.nationId === n.id).length;
-      html += `<div class="kingdom-row">
+      html += `<div class="kingdom-row" data-find="${escHtml(kFind(n, settlement))}">
         <span class="kingdom-dot" style="background:${n.color}"></span>
         <span class="kingdom-name">${escHtml(n.name)}<br><span style="font-size:10px;color:#666">${escHtml(settlement ? settlement.name : '—')}, ${warriors} warriors</span></span>
         <span class="kingdom-status" style="color:${relColor}">${rel}</span>
@@ -23420,7 +23445,10 @@ function renderKingdoms() {
     }
   }
 
-  el.innerHTML = html;
+  const had = document.activeElement?.id === 'kSearch' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  el.innerHTML = html + '<div class="k-none" style="display:none">No kingdom or tribe by that name.</div>';
+  filterKingdoms();
+  if (had) { const box = document.getElementById('kSearch'); box.focus({ preventScroll: true }); try { box.setSelectionRange(had[0], had[1]); } catch (e) {} }
 }
 function endWarChronicle(nationId, conquest = false) {
   const pn = nations[playerNation], w = pn?._warTally?.[nationId];
