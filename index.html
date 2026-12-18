@@ -1143,6 +1143,15 @@
         <div style="color:#e0c880;font-size:15px;margin-bottom:4px;"><b>Looking for Beta Testers!</b></div>
         <div style="color:#c8b8a0;font-size:12px;line-height:1.5;">This game is in beta and we need your feedback.<br>Found a bug? Have a suggestion? Let us know at<br><a href="https://deadlydog3000.github.io/deadlydog-productions/" target="_blank" style="color:#d8b060;text-decoration:underline;">DeadlyDog Productions</a></div>
       </div>
+      <div style="color:#e0c880;font-size:14px;margin-bottom:4px;"><b>Beta 14.7</b></div>
+      <div style="margin-bottom:12px;">
+      <b style="color:#b8a070;">Why a fight goes the way it does</b><br>
+      - On the board, pick a regiment and point at an enemy you can reach: you'll see roughly what you'll deal and what you'll take, and everything weighing on it (their hill or woods, walls, digging in, their formation and general, the river, your flanking, worn men)<br>
+      - After you strike, a line says what decided it<br>
+      - A volley or a gun firing from two hexes off or more gets no return fire now. The preview always said so; the fight didn't agree<br>
+      - Grapeshot counts in the preview too<br>
+      - A first game no longer opens with the update log on top of the tutorial, and a computer with a mouse isn't asked whether it's a phone<br>
+      </div>
       <div style="color:#e0c880;font-size:14px;margin-bottom:4px;"><b>Beta 14.6</b></div>
       <div style="margin-bottom:12px;">
         <b style="color:#b8a070;">The board up close and in the hand</b><br>
@@ -2612,6 +2621,15 @@
         <div style="background:rgba(212,168,86,0.12);border:1px solid rgba(212,168,86,0.3);border-radius:6px;padding:10px 12px;margin-bottom:14px;text-align:center;">
           <div style="color:#e0c880;font-size:15px;margin-bottom:4px;"><b>Looking for Beta Testers!</b></div>
           <div style="color:#c8b8a0;font-size:12px;line-height:1.5;">This game is in beta and we need your feedback.<br>Found a bug? Have a suggestion? Let us know at<br><a href="https://deadlydog3000.github.io/deadlydog-productions/" target="_blank" style="color:#d8b060;text-decoration:underline;">DeadlyDog Productions</a></div>
+        </div>
+        <div style="color:#e0c880;font-size:14px;margin-bottom:4px;"><b>Beta 14.7</b></div>
+        <div style="margin-bottom:12px;">
+        <b style="color:#b8a070;">Why a fight goes the way it does</b><br>
+        - On the board, pick a regiment and point at an enemy you can reach: you'll see roughly what you'll deal and what you'll take, and everything weighing on it (their hill or woods, walls, digging in, their formation and general, the river, your flanking, worn men)<br>
+        - After you strike, a line says what decided it<br>
+        - A volley or a gun firing from two hexes off or more gets no return fire now. The preview always said so; the fight didn't agree<br>
+        - Grapeshot counts in the preview too<br>
+        - A first game no longer opens with the update log on top of the tutorial, and a computer with a mouse isn't asked whether it's a phone<br>
         </div>
         <div style="color:#e0c880;font-size:14px;margin-bottom:4px;"><b>Beta 14.6</b></div>
         <div style="margin-bottom:12px;">
@@ -4266,7 +4284,12 @@ function pickDevice(mode) {
   const saved = localStorage.getItem('sis_device_mode');
   if (saved) {
     pickDevice(saved);
+    return;
   }
+  // (asked only when it can't be told: a mouse and no touch is a desktop, a small touch screen with no pointer is a phone)
+  const mm = q => window.matchMedia && window.matchMedia(q).matches, touch = (navigator.maxTouchPoints || 0) > 0;
+  if (mm('(pointer: fine)') && mm('(hover: hover)') && !touch) pickDevice('desktop');
+  else if (mm('(pointer: coarse)') && !mm('(hover: hover)') && touch && Math.min(screen.width, screen.height) < 600) pickDevice('mobile');
 })();
 
 let MAP_COLS, MAP_ROWS;
@@ -12519,18 +12542,50 @@ function estimateCombat(attacker, tx, ty) {
   const flankBonus = getFlankingBonus(attacker, tx, ty);
   const formDef = 1 / (target.formation ? (getFormationBonus(target).defMult || 1.0) : 1.0);
   const cmdDef = 1 / (getCommandBonus(target).defMult || 1.0);
-  // mirrors doAttack: the difficulty's combat multipliers, and the defender strikes back with the strength it had before the blow
+  // mirrors doAttack: the difficulty's combat multipliers, grapeshot, and the defender strikes back with the strength it had before the blow
   const diffMods = getDifficultyModifiers();
   const atkDiffMult = attacker.nationId !== playerNation ? diffMods.aiCombatMult : 1.0;
   const defDiffMult = target.nationId !== playerNation ? diffMods.aiCombatMult : 1.0;
-  const estDmg = Math.round((atkPower + 1) * (0.5 + 0.5 * atkHpRatio) * terrainBonus * fortBonus * siegeBonus * flankBonus * formDef * cmdDef * atkDiffMult * riverCrossingMult(attacker, tx, ty) * redoubtMult(tx, ty) * starveMult(tx, ty));
+  const ammoMult = atkDef.artillery && attacker.ammo === 'grapeshot' ? (inCity ? 0.5 : 1.4) : 1.0;
+  const river = riverCrossingMult(attacker, tx, ty), redoubt = redoubtMult(tx, ty), starve = starveMult(tx, ty), worn = 0.5 + 0.5 * atkHpRatio;
+  const estDmg = Math.round((atkPower + 1) * worn * terrainBonus * fortBonus * siegeBonus * flankBonus * formDef * cmdDef * atkDiffMult * ammoMult * river * redoubt * starve);
   let estRetaliation = 0;
-  if (tgtDef.combat && !atkDef.ranged) {
+  const answers = strikesBack(attacker, target);
+  if (answers) {
     const tgtMaxHp = getEffectiveMaxHp(target);
     const tgtHpRatio = target.hp / tgtMaxHp;
     estRetaliation = Math.round(((getEffectiveAtk(target)) * 0.5 + 1) * (0.5 + 0.5 * tgtHpRatio) * defDiffMult);
   }
-  return { estDmg, estRetaliation, targetHp: target.hp, attackerHp: attacker.hp, targetType: target.type, isRanged: !!atkDef.ranged };
+  // why the blow falls as it does: each thing that weighs on it, as a share of the blow (+ harder, - lighter)
+  const why = [], pct = m => Math.round((m - 1) * 100);
+  const add = (m, text) => { const p = pct(m); if (p) why.push({ p, text }); };
+  const ground = { 2: 'in the mountains', 3: 'in the marsh', 5: 'in the woods', 7: 'on a hill' }[defTerrain];
+  if (inCity) add(terrainBonus, cityWallLevel(defCity) ? 'behind the walls of ' + defCity.name : 'in the streets of ' + defCity.name);
+  else if (ground) add(terrainBonus, 'they hold ground ' + ground);
+  add(fortBonus, 'they are dug in');
+  if (target.formation) add(formDef, 'they stand in ' + target.formation);
+  add(cmdDef, 'their general is near');
+  add(river, 'you must ford the river');
+  add(redoubt, 'they hold a redoubt');
+  add(starve, 'their garrison is starving');
+  add(siegeBonus, 'your guns batter the town');
+  add(flankBonus, 'your regiments beside them flank them');
+  add(ammoMult, inCity ? 'grapeshot is wasted on walls' : 'grapeshot');
+  add(worn, 'your men are worn (' + attacker.hp + '/' + atkMaxHp + ')');
+  add(atkDiffMult, 'the crowns fight harder on this difficulty');
+  why.sort((x, y) => Math.abs(y.p) - Math.abs(x.p));
+  return { estDmg, estRetaliation, targetHp: target.hp, attackerHp: attacker.hp, targetType: target.type, isRanged: !!atkDef.ranged, answers, why };
+}
+// whether a defender can strike back: always when it's a fighting unit within reach of the blow, never at a volley or a
+// gun firing from two hexes off or more
+function strikesBack(attacker, target) {
+  if (!UNIT_DEFS[target.type]?.combat) return false;
+  if (!UNIT_DEFS[attacker.type]?.ranged) return true;
+  return hexNeighbors(attacker.x, attacker.y).some(nb => nb.col === target.x && nb.row === target.y);
+}
+// the reasons a fight went as it did, short, for a toast or the preview: the three that weighed most
+function whyLine(why, n = 3) {
+  return (why || []).slice(0, n).map(w => `${w.text} ${w.p > 0 ? '+' : '\u2212'}${Math.abs(w.p)}%`).join(', ');
 }
 
 // Attacking across a river: a melee blow from off the river onto a defender on river land falls 15% lighter (the water must be forded)
@@ -12643,6 +12698,7 @@ function doAttack(attacker, tx, ty) {
   const attackerNationId = attacker.nationId, defenderNationId = target.nationId;
   const attackerType = attacker.type, defenderType = target.type;
   const defenderHpBefore = target.hp, attackerHpBefore = attacker.hp;
+  const _why = attacker.nationId === playerNation ? estimateCombat(attacker, tx, ty) : null;   /* (read before the blow: the reasons, for the toast after) */
 
   const atkPower = getEffectiveAtk(attacker, target);
   const atkMaxHp = getEffectiveMaxHp(attacker);
@@ -12688,7 +12744,7 @@ function doAttack(attacker, tx, ty) {
     attacker.reloadTurns = atkDef.reloadTime;
   }
 
-  if (tgtDef.combat) {
+  if (strikesBack(attacker, target)) {
     const tgtMaxHp = getEffectiveMaxHp(target);
     const tgtHpRatio = defenderHpBefore > 0 ? defenderHpBefore / tgtMaxHp : 0;
     attacker.hp -= Math.round(((getEffectiveAtk(target)) * 0.5 + Math.floor(Math.random() * 2)) * (0.5 + 0.5 * tgtHpRatio) * defDiffMult);
@@ -12706,6 +12762,8 @@ function doAttack(attacker, tx, ty) {
   const dmgToAttacker = attackerHpBefore - attacker.hp;
   const defenderDied = target.hp <= 0;
   const attackerDied = attacker.hp <= 0;
+  // (your own blow: what made it land as it did, when anything weighed on it much)
+  if (_why && _why.why.some(w => Math.abs(w.p) >= 10)) showToast(`${dmgToDefender} dealt${dmgToAttacker > 0 ? `, ${dmgToAttacker} taken` : ''}: ${whyLine(_why.why.filter(w => Math.abs(w.p) >= 10))}`);
 
   if (attacker.type === 'lancer' && !attackerDied && units.includes(target)) {
 
@@ -24404,11 +24462,13 @@ function hideUpdateLog() {
     document.getElementById('escMain').style.display = 'block';
   }
 }
-const CURRENT_VERSION = 'beta-14.6';
+const CURRENT_VERSION = 'beta-14.7';
 function showUpdateLogPopup() {
   const seen = localStorage.getItem('sis_update_log_seen');
   if (seen === CURRENT_VERSION) return;
   localStorage.setItem('sis_update_log_seen', CURRENT_VERSION);
+  // (a first game: there's nothing new to someone who's never played, and the tutorial is talking)
+  if (seen === null && !Object.keys(localStorage).some(k => /^sis_meta_/.test(k))) return;
   updateLogIsPopup = true;
   openEscMenu();
   showUpdateLog();
@@ -24845,17 +24905,13 @@ function updateTileTooltip(mx, my, screenX, screenY) {
     if (selectedUnit && u.nationId !== playerNation && (moveMode || rangedMode) && nations[playerNation].relations[u.nationId] === 'war') {
       const est = estimateCombat(selectedUnit, mx, my);
       if (est) {
-        const flank = getFlankingBonus(selectedUnit, mx, my);
-        const flankStr = flank > 1.0 ? ` | Flanking +${Math.round((flank - 1) * 100)}%` : '';
-        const riverStr = (riverCrossingMult(selectedUnit, mx, my) < 1 ? ` | <span style="color:#8bc4ff">River crossing -${Math.round((1 - RIVER_CROSSING) * 100)}%</span>` : '')
-          + (redoubtMult(mx, my) < 1 ? ` | <span style="color:#c9a86a">Redoubt -${Math.round((1 - REDOUBT_SHELTER) * 100)}%</span>` : '')
-          + (starveMult(mx, my) > 1 ? ` | <span style="color:#ff9a4a">Starving garrison +15%</span>` : '');
-        html += `<div class="tt-detail" style="color:#ff8;margin-top:2px;">\u2694 Attack preview:${flankStr}${riverStr}</div>`;
+        html += `<div class="tt-detail" style="color:#ff8;margin-top:2px;">\u2694 Attack preview</div>`;
+        for (const w of est.why) html += `<div class="tt-detail" style="color:${(w.p < 0) ? '#c9a07a' : '#9cc070'};padding-left:8px">${w.p > 0 ? '+' : '\u2212'}${Math.abs(w.p)}% ${escHtml(w.text)}</div>`;
         html += `<div class="tt-detail" style="color:#e0806a;">Deal ~${est.estDmg} dmg (${est.targetHp}hp \u2192 ${Math.max(0, est.targetHp - est.estDmg)}hp)</div>`;
         if (est.estRetaliation > 0) {
           html += `<div class="tt-detail" style="color:#fa4;">Take ~${est.estRetaliation} dmg (${est.attackerHp}hp \u2192 ${Math.max(0, est.attackerHp - est.estRetaliation)}hp)</div>`;
-        } else if (est.isRanged) {
-          html += `<div class="tt-detail" style="color:#9cc070;">No retaliation (ranged)</div>`;
+        } else if (est.isRanged && !est.answers) {
+          html += `<div class="tt-detail" style="color:#9cc070;">No return fire: out of their reach</div>`;
         }
         if (est.targetHp - est.estDmg <= 0) html += `<div class="tt-detail" style="color:#d0603e;font-weight:bold;">Likely kill!</div>`;
       }

@@ -56,6 +56,7 @@
     #endTurn { width: 92px; height: 92px; right: 10px; bottom: 10px; } #endTurn .t1 { font-size: 12.5px; } #endTurn .t2 { font-size: 24px; } #endTurn .t3 { font-size: 11px; }
     #legend { display: none; } }
   @media (pointer: coarse) { #legend { display: none; } }   /* (its mouse and key hints mean nothing under a finger) */
+  #tip .atk { color: #6a1e10; font-weight: 600; } #tip .why { font-size: 13.5px; padding-left: 8px; display: block; } #tip .why.up { color: #3c5a1c; } #tip .why.dn { color: #7a4a1a; }
   #tip { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; padding: 6px 12px 7px; max-width: 280px; font-size: 15px; line-height: 1.32; color: #2a1c0c;
     background: linear-gradient(#efe2c2, #e2d1aa); border: 1px solid #8a6a3a; box-shadow: 0 2px 8px rgba(0,0,0,0.35); border-radius: 2px; opacity: 0; transition: opacity .18s; }
   #tip.on { opacity: 1; }
@@ -3635,7 +3636,17 @@ function tileNote(x, y) {
     if (t.wonder && typeof NATURAL_WONDERS !== 'undefined' && NATURAL_WONDERS[t.wonder]) lines.push(NATURAL_WONDERS[t.wonder].name);
     if (t.ruins) lines.push('Ancient ruins');
     if (t.owner >= 0 && nations[t.owner]) lines.push('<span class="s">Held by <span style="color:' + nations[t.owner].color + ';font-style:normal">■</span> ' + esc(nations[t.owner].name) + '</span>');
-    return '<div class="h">' + name + '</div>' + lines.map(l => '<div>' + l + '</div>').join(''); })()`);
+    /* (a regiment of yours chosen and an enemy under the cursor that it can strike: how the blow would fall, and why) */
+    const su = selectedUnit, foe = units.find(u => u.x === ${x} && u.y === ${y} && u.nationId !== playerNation);
+    if (su && foe && su.nationId === playerNation && UNIT_DEFS[su.type]?.combat && nations[playerNation].relations[foe.nationId] === 'war' && typeof canAttack === 'function' && canAttack(su, ${x}, ${y})) {
+      const est = estimateCombat(su, ${x}, ${y});
+      if (est) {
+        lines.push('<span class="atk">Strike: about ' + est.estDmg + ' of their ' + est.targetHp + (est.targetHp - est.estDmg <= 0 ? ', likely enough to break them' : '') + '</span>');
+        lines.push(est.estRetaliation > 0 ? '<span class="atk">They answer: about ' + est.estRetaliation + ' of your ' + est.attackerHp + '</span>' : (est.isRanged ? '<span class="atk">Out of their reach: no return fire</span>' : ''));
+        for (const w of est.why) lines.push('<span class="why ' + (w.p > 0 ? 'up' : 'dn') + '">' + (w.p > 0 ? '+' : '\u2212') + Math.abs(w.p) + '% ' + esc(w.text) + '</span>');
+      }
+    }
+    return '<div class="h">' + name + '</div>' + lines.filter(Boolean).map(l => '<div>' + l + '</div>').join(''); })()`);
 }
 function placeTip() { const el = $('tip'), [mx, my] = tipXY, w = el.offsetWidth, h = el.offsetHeight; el.style.transform = `translate(${Math.min(innerWidth - w - 8, mx + 16)}px, ${Math.min(innerHeight - h - 8, my + 18)}px)`; }
 function moveTip(e, h) {
